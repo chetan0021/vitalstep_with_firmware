@@ -22,18 +22,30 @@ class VitalStepHttpOverrides extends HttpOverrides {
     final client = super.createHttpClient(context);
     client.connectionFactory = (Uri uri, String? proxyHost, int? proxyPort) async {
       final targetHost = proxyHost ?? uri.host;
-      final targetPort = proxyPort ?? (uri.hasPort ? uri.port : (uri.scheme == 'https' ? 443 : 80));
+      final isSecure = uri.scheme == 'https' || uri.scheme == 'wss';
+      final targetPort = proxyPort ?? (uri.hasPort ? uri.port : (isSecure ? 443 : 80));
+
+      Future<ConnectionTask<Socket>> connectAddress(dynamic hostOrAddr) async {
+        final rawTask = await Socket.startConnect(hostOrAddr, targetPort);
+        if (proxyHost == null && isSecure) {
+          final secureFuture = rawTask.socket.then(
+            (sock) => SecureSocket.secure(sock, host: uri.host, context: context),
+          );
+          return ConnectionTask.fromSocket(secureFuture, rawTask.cancel);
+        }
+        return rawTask;
+      }
 
       // IP literal or localhost -> connect directly without DNS lookup
       final literal = InternetAddress.tryParse(targetHost);
       if (literal != null || targetHost == 'localhost') {
-        return Socket.startConnect(literal ?? targetHost, targetPort);
+        return connectAddress(literal ?? targetHost);
       }
 
       // Check fresh in-memory cache first (avoid repeated lookups)
       final cached = _cache[targetHost];
       if (cached != null && !cached.isExpired) {
-        return Socket.startConnect(cached.addresses.first, targetPort);
+        return connectAddress(cached.addresses.first);
       }
 
       // 1. Try normal OS DNS first
@@ -42,7 +54,7 @@ class VitalStepHttpOverrides extends HttpOverrides {
             .timeout(const Duration(seconds: 3));
         if (addrs.isNotEmpty) {
           _cache[targetHost] = _CachedDns(addrs);
-          return Socket.startConnect(addrs.first, targetPort);
+          return connectAddress(addrs.first);
         }
       } catch (_) {
         // Fall through to DoH fallback
@@ -52,7 +64,7 @@ class VitalStepHttpOverrides extends HttpOverrides {
       final dohAddrs = await _resolveWithDedup(targetHost);
       if (dohAddrs.isNotEmpty) {
         _cache[targetHost] = _CachedDns(dohAddrs);
-        return Socket.startConnect(dohAddrs.first, targetPort);
+        return connectAddress(dohAddrs.first);
       }
 
       // 3. Static Anycast IP fallback for critical backend host
@@ -64,12 +76,12 @@ class VitalStepHttpOverrides extends HttpOverrides {
             .toList();
         if (addrs.isNotEmpty) {
           _cache[targetHost] = _CachedDns(addrs);
-          return Socket.startConnect(addrs.first, targetPort);
+          return connectAddress(addrs.first);
         }
       }
 
       // Default socket connection (surfaces original OS error if unreachable)
-      return Socket.startConnect(targetHost, targetPort);
+      return connectAddress(targetHost);
     };
     return client;
   }
