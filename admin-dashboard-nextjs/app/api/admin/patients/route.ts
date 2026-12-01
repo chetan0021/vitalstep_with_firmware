@@ -1,35 +1,46 @@
 // admin-dashboard-nextjs/app/api/admin/patients/route.ts
 import { NextResponse } from 'next/server'
-import { supabaseAdmin } from '@/lib/supabase'
+import { supabase, supabaseAdmin } from '@/lib/supabase'
 
 export const dynamic = 'force-dynamic'
 
 export async function GET() {
   try {
+    let client = supabaseAdmin
     // 1. Fetch all patients
-    const { data: patients, error: pErr } = await supabaseAdmin
+    let { data: patients, error: pErr } = await client
       .from('patients')
       .select('*')
       .order('created_at', { ascending: false })
 
+    if (pErr) {
+      client = supabase
+      const retry = await client
+        .from('patients')
+        .select('*')
+        .order('created_at', { ascending: false })
+      patients = retry.data
+      pErr = retry.error
+    }
+
     if (pErr) throw pErr
 
     // 2. Fetch specialist linkages
-    const { data: accessLinks } = await supabaseAdmin
+    const { data: accessLinks } = await client
       .from('specialist_access')
       .select('id, patient_id, specialist_id, access_level, linked_at, specialists(id, name, email, phone, clinic_name)')
 
     // 3. Fetch device pairings and devices
-    const { data: pairings } = await supabaseAdmin
+    const { data: pairings } = await client
       .from('device_pairings')
       .select('*')
 
-    const { data: devices } = await supabaseAdmin
+    const { data: devices } = await client
       .from('devices')
       .select('*')
 
     // 4. Fetch measurements
-    const { data: measurements } = await supabaseAdmin
+    const { data: measurements } = await client
       .from('measurements')
       .select('*')
       .order('recorded_at', { ascending: false })

@@ -1,24 +1,40 @@
 // admin-dashboard-nextjs/app/api/admin/overview/route.ts
 import { NextResponse } from 'next/server'
-import { supabaseAdmin } from '@/lib/supabase'
+import { supabase, supabaseAdmin } from '@/lib/supabase'
 
 export const dynamic = 'force-dynamic'
 
+async function queryAll(client: typeof supabaseAdmin) {
+  return Promise.all([
+    client.from('device_inventory').select('id, device_code, status, paired_user_id, created_at'),
+    client.from('patients').select('id, user_id, name, email, phone, patient_code, dominant_hand, weight_kg, height_cm, hand_strength_lo, hand_strength_hi'),
+    client.from('devices').select('id, user_id, device_code, device_name, is_active'),
+    client.from('measurements').select('id, device_id, hand, posture, trial1, trial2, trial3, best, recorded_at, created_at', { count: 'exact' }).order('recorded_at', { ascending: false }).limit(20),
+    client.from('device_audit').select('*', { count: 'exact' }).order('created_at', { ascending: false }).limit(50),
+  ])
+}
+
 export async function GET() {
   try {
-    const [invRes, patRes, devRes, measRes, auditRes] = await Promise.all([
-      supabaseAdmin.from('device_inventory').select('id, device_code, status, paired_user_id, created_at'),
-      supabaseAdmin.from('patients').select('id, user_id, name, email, phone, patient_code, dominant_hand, weight_kg, height_cm, hand_strength_lo, hand_strength_hi'),
-      supabaseAdmin.from('devices').select('id, user_id, device_code, device_name, is_active'),
-      supabaseAdmin.from('measurements').select('id, device_id, hand, posture, trial1, trial2, trial3, best, recorded_at, created_at', { count: 'exact' }).order('recorded_at', { ascending: false }).limit(20),
-      supabaseAdmin.from('device_audit').select('*', { count: 'exact' }).order('created_at', { ascending: false }).limit(50),
-    ])
+    let [invRes, patRes, devRes, measRes, auditRes] = await queryAll(supabaseAdmin)
 
-    if (invRes.error) console.error('overview API: invRes error:', invRes.error)
-    if (patRes.error) console.error('overview API: patRes error:', patRes.error)
-    if (devRes.error) console.error('overview API: devRes error:', devRes.error)
-    if (measRes.error) console.error('overview API: measRes error:', measRes.error)
-    if (auditRes.error) console.error('overview API: auditRes error:', auditRes.error)
+    // If server-side service key failed (e.g. stale/missing env var on Vercel), retry with public anon client
+    if (invRes.error || patRes.error || devRes.error || measRes.error) {
+      console.warn('overview API: supabaseAdmin query error, retrying with public client:', {
+        inv: invRes.error?.message,
+        pat: patRes.error?.message,
+        dev: devRes.error?.message,
+        meas: measRes.error?.message,
+      })
+      ;[invRes, patRes, devRes, measRes, auditRes] = await queryAll(supabase)
+    }
+
+    if (invRes.error && patRes.error && devRes.error && measRes.error) {
+      return NextResponse.json(
+        { success: false, error: invRes.error.message || 'All overview queries failed' },
+        { status: 500 }
+      )
+    }
 
     const inventoryData = invRes.data ?? []
     const patientsData = patRes.data ?? []
@@ -35,8 +51,8 @@ export async function GET() {
     }
 
     const totalInventory = inventoryData.length
-    const manufacturedCount = inventoryData.filter(d => (d.status ?? '').toLowerCase() === 'manufactured').length
     const pairedInventoryCount = inventoryData.filter(d => (d.status ?? '').toLowerCase() === 'paired' || !!d.paired_user_id).length
+    const manufacturedCount = inventoryData.filter(d => (d.status ?? '').toLowerCase() === 'manufactured' && !d.paired_user_id).length
     const totalPatients = patientsData.length
     const totalDevices = devicesData.length
     const totalMeasurements = measRes.count ?? measurementsData.length

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import Link from 'next/link'
-import { Cpu, Search, RefreshCw, Zap, Copy, Check, Eye, EyeOff, QrCode, Trash2, Lock, X, AlertTriangle } from 'lucide-react'
+import { Cpu, Search, RefreshCw, Zap, Copy, Check, Eye, EyeOff, QrCode, Trash2, Lock, X, AlertTriangle, RotateCcw } from 'lucide-react'
 import { QRCodeSVG } from 'qrcode.react'
 import { supabase } from '@/lib/supabase'
 
@@ -36,6 +36,8 @@ export default function DevicesPage() {
   const [selectedQrDevice, setSelectedQrDevice] = useState<DeviceInv | null>(null)
   const [clearConfirmDevice, setClearConfirmDevice] = useState<DeviceInv | null>(null)
   const [clearing, setClearing] = useState(false)
+  const [deleteConfirmDevice, setDeleteConfirmDevice] = useState<DeviceInv | null>(null)
+  const [deleting, setDeleting] = useState(false)
   const [toastMsg, setToastMsg] = useState<string | null>(null)
 
   const load = async () => {
@@ -102,9 +104,49 @@ export default function DevicesPage() {
     }
   }
 
+  const handleDeleteDevice = async (device: DeviceInv) => {
+    if (device.status === 'paired' || device.paired_user_id) {
+      alert('Cannot delete a paired device! Unpair it from the mobile app or device first.')
+      return
+    }
+    setDeleting(true)
+    try {
+      // Remove any inactive pairings or device row referencing this unpaired code
+      await supabase.from('device_pairings').delete().eq('device_code', device.device_code)
+      await supabase.from('devices').delete().eq('device_code', device.device_code)
+
+      const { error: delErr } = await supabase
+        .from('device_inventory')
+        .delete()
+        .eq('id', device.id)
+
+      if (delErr) throw delErr
+
+      try {
+        await fetch('/api/admin/audit', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'delete',
+            device_code: device.device_code,
+            details: `Unpaired device ${device.device_code} permanently deleted from inventory`,
+          }),
+        })
+      } catch (_) {}
+
+      setToastMsg(`Device ${device.device_code} deleted from inventory.`)
+      setDeleteConfirmDevice(null)
+      load()
+    } catch (err: any) {
+      alert(err.message || 'Error deleting device')
+    } finally {
+      setDeleting(false)
+    }
+  }
+
   const total = devices.length
-  const manufactured = devices.filter(d => d.status === 'manufactured').length
-  const paired = devices.filter(d => d.status === 'paired').length
+  const paired = devices.filter(d => d.status === 'paired' || !!d.paired_user_id).length
+  const manufactured = devices.filter(d => d.status === 'manufactured' && !d.paired_user_id).length
 
   return (
     <div className="space-y-8">
@@ -310,7 +352,7 @@ export default function DevicesPage() {
                         {fmt(d.created_at)}
                       </td>
 
-                      {/* Actions: QR Modal & Clear SD Data */}
+                      {/* Actions: QR Modal, Clear SD Data, Delete Device */}
                       <td className="px-6 py-4 text-center">
                         <div className="flex items-center justify-center gap-2">
                           {/* QR Code Provisioning Button */}
@@ -322,23 +364,32 @@ export default function DevicesPage() {
                             <QrCode className="w-4 h-4" />
                           </button>
 
-                          {/* Clear SD Data Button: strictly restricted to UNPAIRED devices */}
+                          {/* Clear SD Data & Delete Device: strictly restricted to UNPAIRED devices */}
                           {isPaired ? (
                             <button
                               disabled
                               className="p-2 rounded-xl text-slate-400 dark:text-slate-600 bg-slate-100 dark:bg-white/[0.04] border border-slate-200 dark:border-white/[0.08] cursor-not-allowed opacity-60"
-                              title="Device is currently paired! Must unpair first before clearing data."
+                              title="Device is currently paired! Must unpair first before wiping SD or deleting."
                             >
                               <Lock className="w-4 h-4" />
                             </button>
                           ) : (
-                            <button
-                              onClick={() => setClearConfirmDevice(d)}
-                              className="p-2 rounded-xl text-rose-600 dark:text-rose-400 bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/25 transition-all cursor-pointer"
-                              title="Clear SD Card History (Unpaired Only)"
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
+                            <>
+                              <button
+                                onClick={() => setClearConfirmDevice(d)}
+                                className="p-2 rounded-xl text-orange-600 dark:text-orange-400 bg-orange-500/10 hover:bg-orange-500/20 border border-orange-500/25 transition-all cursor-pointer"
+                                title="Clear SD Card History (Unpaired Only)"
+                              >
+                                <RotateCcw className="w-4 h-4" />
+                              </button>
+                              <button
+                                onClick={() => setDeleteConfirmDevice(d)}
+                                className="p-2 rounded-xl text-rose-600 dark:text-rose-400 bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/25 transition-all cursor-pointer"
+                                title="Delete Unpaired Device"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </>
                           )}
                         </div>
                       </td>
@@ -435,9 +486,56 @@ export default function DevicesPage() {
               <button
                 onClick={() => handleClearData(clearConfirmDevice)}
                 disabled={clearing}
-                className="px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-rose-600 hover:bg-rose-500 text-white transition-all shadow-md shadow-rose-500/25 cursor-pointer disabled:opacity-50"
+                className="px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-orange-600 hover:bg-orange-500 text-white transition-all shadow-md shadow-orange-500/25 cursor-pointer disabled:opacity-50"
               >
                 {clearing ? 'Queueing Wipe…' : 'Yes, Wipe SD History'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Delete Unpaired Device Confirmation Modal */}
+      {deleteConfirmDevice && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
+          <div className="relative w-full max-w-md p-6 sm:p-7 rounded-3xl bg-white dark:bg-[#0D121B] border border-rose-500/30 shadow-2xl text-left">
+            <div className="flex items-center gap-3 mb-4">
+              <div className="p-3 rounded-2xl bg-rose-500/15 text-rose-600 dark:text-rose-400">
+                <Trash2 className="w-6 h-6" />
+              </div>
+              <div>
+                <h3 className="text-lg font-black text-[#0A1C3D] dark:text-white">
+                  Delete Unpaired Device?
+                </h3>
+                <span className="text-xs font-bold text-rose-600 dark:text-rose-400">
+                  Permanent removal from inventory
+                </span>
+              </div>
+            </div>
+
+            <p className="text-sm text-slate-600 dark:text-slate-300 mb-4 leading-relaxed">
+              Are you sure you want to permanently delete{' '}
+              <strong className="text-[#0A1C3D] dark:text-white font-mono">{deleteConfirmDevice.device_code}</strong> from device inventory?
+            </p>
+            <div className="p-3 rounded-xl bg-slate-50 dark:bg-white/[0.04] border border-slate-200 dark:border-white/10 text-xs text-slate-500 dark:text-slate-400 mb-6 space-y-1">
+              <div>• Only unpaired devices can be deleted.</div>
+              <div>• The device code and secret will no longer be valid for cloud sync or pairing.</div>
+            </div>
+
+            <div className="flex items-center justify-end gap-3">
+              <button
+                onClick={() => setDeleteConfirmDevice(null)}
+                disabled={deleting}
+                className="px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-slate-100 dark:bg-white/10 text-slate-700 dark:text-slate-200 hover:bg-slate-200 transition-all cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={() => handleDeleteDevice(deleteConfirmDevice)}
+                disabled={deleting}
+                className="px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-rose-600 hover:bg-rose-500 text-white transition-all shadow-md shadow-rose-500/25 cursor-pointer disabled:opacity-50"
+              >
+                {deleting ? 'Deleting…' : 'Yes, Delete Device'}
               </button>
             </div>
           </div>

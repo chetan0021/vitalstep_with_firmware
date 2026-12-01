@@ -1,16 +1,25 @@
 // admin-dashboard-nextjs/app/api/admin/audit/route.ts
 import { NextResponse } from 'next/server'
-import { supabaseAdmin } from '@/lib/supabase'
+import { supabase, supabaseAdmin } from '@/lib/supabase'
 
 export const dynamic = 'force-dynamic'
 
 export async function GET() {
   try {
-    const { data, error } = await supabaseAdmin
+    let { data, error } = await supabaseAdmin
       .from('device_audit')
       .select('*')
       .order('created_at', { ascending: false })
       .limit(300)
+
+    if (error) {
+      const fallback = await supabase
+        .from('device_audit')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .limit(300)
+      data = fallback.data
+    }
 
     let logs = data ?? []
     if (logs.length === 0) {
@@ -33,7 +42,7 @@ export async function POST(request: Request) {
     const body = await request.json()
     const { admin_id, action, device_code, details } = body
 
-    const { data, error } = await supabaseAdmin
+    let { data, error } = await supabaseAdmin
       .from('device_audit')
       .insert([{
         admin_id: admin_id || '09c41189-b0c7-4dc0-b9f9-153162041dfa',
@@ -44,7 +53,20 @@ export async function POST(request: Request) {
       .select()
       .single()
 
-    if (error) throw error
+    if (error) {
+      const fallback = await supabase
+        .from('device_audit')
+        .insert([{
+          admin_id: admin_id || '09c41189-b0c7-4dc0-b9f9-153162041dfa',
+          action: action || 'manual_entry',
+          device_code: device_code || 'VS-SYSTEM',
+          details: details || 'Admin action logged from console',
+        }])
+        .select()
+        .single()
+      if (fallback.error) throw fallback.error
+      data = fallback.data
+    }
 
     return NextResponse.json({ success: true, entry: data })
   } catch (error: any) {

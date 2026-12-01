@@ -31,13 +31,20 @@ export default function DashboardPage() {
     try {
       const r = await fetch('/api/admin/overview', { cache: 'no-store' })
       const json = await r.json()
-      if (json.success && json.stats) {
+      const hasData =
+        json.success &&
+        json.stats &&
+        ((json.stats.inventory ?? 0) > 0 ||
+          (json.stats.patients ?? 0) > 0 ||
+          (json.stats.measurements ?? 0) > 0 ||
+          (json.stats.devices ?? 0) > 0)
+      if (hasData) {
         setStats(json.stats)
         setAudits(json.recentAudits ?? [])
         setMeasures(json.recentMeasurements ?? [])
         setPatients(json.patientsSummary ?? [])
       } else {
-        throw new Error(json.error || 'API overview returned unsuccessful status')
+        throw new Error(json.error || 'API overview returned empty stats')
       }
     } catch (e) {
       console.warn('API overview fetch fallback to direct Supabase query:', e)
