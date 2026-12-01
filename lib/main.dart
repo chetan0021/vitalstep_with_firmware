@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -11,6 +12,7 @@ import 'package:vital_step/app/app.locator.dart';
 import 'package:vital_step/app/app.router.dart';
 import 'package:stacked_services/stacked_services.dart';
 import 'package:vital_step/services/device_selection_service.dart';
+import 'package:vital_step/services/dns_http_overrides.dart';
 import 'package:vital_step/services/notifications_service.dart';
 
 final FlutterLocalNotificationsPlugin flutterLocalNotificationsPlugin =
@@ -34,6 +36,7 @@ void notificationTapBackground(
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  HttpOverrides.global = VitalStepHttpOverrides();
   await setupLocator();
   setupDialogUi();
 
