@@ -17,8 +17,12 @@ class HomeTabView extends StackedView<HomeTabViewModel> {
   ) {
     return Scaffold(
       backgroundColor: kcVeryLightGrey,
-      body: CustomScrollView(
-        slivers: [
+      body: RefreshIndicator(
+        onRefresh: viewModel.refreshData,
+        color: kcPrimaryColor,
+        child: CustomScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          slivers: [
           _buildSliverAppBar(viewModel),
           if (viewModel.dataSourceLabel != 'Host')
             SliverToBoxAdapter(child: _buildActivePatientBanner(viewModel)),
@@ -47,6 +51,7 @@ class HomeTabView extends StackedView<HomeTabViewModel> {
             ),
           ),
         ],
+        ),
       ),
     );
   }

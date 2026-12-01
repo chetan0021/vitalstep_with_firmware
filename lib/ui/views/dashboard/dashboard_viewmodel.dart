@@ -40,6 +40,7 @@ class DashboardViewModel extends BaseViewModel {
   int thisWeekTests = 0;
 
   Timer? _pollingTimer;
+  bool _isRefreshing = false;
 
   String get dataSourceLabel {
     if (_modeService.isPatientMode && _modeService.hasActivePatient) {
@@ -57,6 +58,8 @@ class DashboardViewModel extends BaseViewModel {
   }
 
   Future<void> refreshData() async {
+    if (_isRefreshing) return;
+    _isRefreshing = true;
     try {
       await locator<LoginService>().ensureValidSession();
       if (_modeService.isPatientMode && _modeService.hasActivePatient) {
@@ -65,12 +68,17 @@ class DashboardViewModel extends BaseViewModel {
             await _patientService.getReadings(_modeService.activePatientId!);
         _allTests = readings.map((r) => r.toTest()).toList();
       } else {
-        // Host Mode (default): use existing Digital Ocean flow
-        _allTests = await _apiCallsService.getAllUserTests();
+        // Host Mode (default): fetch from Supabase measurements
+        final fetched = await _apiCallsService.getAllUserTests();
+        if (fetched.isNotEmpty || _allTests.isEmpty) {
+          _allTests = fetched;
+        }
       }
       _calculateStats();
       notifyListeners();
-    } catch (_) {}
+    } catch (_) {} finally {
+      _isRefreshing = false;
+    }
   }
 
   @override
@@ -149,10 +157,12 @@ class DashboardViewModel extends BaseViewModel {
     postureAverages = postureMap
         .map((k, v) => MapEntry(k, v.reduce((a, b) => a + b) / v.length));
 
-    // ── Trend sparklines (last 10) ──
-    final recentLeft = left.length > 10 ? left.sublist(left.length - 10) : left;
+    // ── Trend sparklines (latest 10 in chronological order) ──
+    final leftAsc = [...left]..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    final rightAsc = [...right]..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    final recentLeft = leftAsc.length > 10 ? leftAsc.sublist(leftAsc.length - 10) : leftAsc;
     final recentRight =
-        right.length > 10 ? right.sublist(right.length - 10) : right;
+        rightAsc.length > 10 ? rightAsc.sublist(rightAsc.length - 10) : rightAsc;
     leftSpots = recentLeft
         .asMap()
         .entries

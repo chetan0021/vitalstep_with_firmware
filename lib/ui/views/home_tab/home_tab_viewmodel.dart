@@ -141,6 +141,7 @@ class HomeTabViewModel extends BaseViewModel {
   }
 
   Timer? _pollingTimer;
+  bool _isRefreshing = false;
 
   Future<void> init() async {
     // Preload cached AI insight instantly (no wait)
@@ -156,6 +157,8 @@ class HomeTabViewModel extends BaseViewModel {
   }
 
   Future<void> refreshData() async {
+    if (_isRefreshing) return;
+    _isRefreshing = true;
     try {
       // Ensure we have a valid Supabase session before making any queries
       final loginService = locator<LoginService>();
@@ -164,7 +167,7 @@ class HomeTabViewModel extends BaseViewModel {
       // Reset specialists cache on refresh
       _specialistsFuture = null;
       
-      if (profile == null) {
+      if (profile == null || profile?.name == null || profile?.name == 'User') {
         await getProfile();
         notifyListeners();
       }
@@ -178,8 +181,11 @@ class HomeTabViewModel extends BaseViewModel {
           userTests = readings.map((r) => r.toTest()).toList();
           _computeHandValuesFromTests();
         } else {
-          await getHandsValues();
-          userTests = await _apiCallsService.getAllUserTests();
+          final fetched = await _apiCallsService.getAllUserTests();
+          if (fetched.isNotEmpty || userTests.isEmpty) {
+            userTests = fetched;
+          }
+          _computeHandValuesFromTests();
         }
 
         streak = _analysisService.calculateStreak(userTests);
@@ -191,6 +197,8 @@ class HomeTabViewModel extends BaseViewModel {
       }
     } catch (e) {
       _logger.e(e);
+    } finally {
+      _isRefreshing = false;
     }
   }
 
@@ -425,7 +433,8 @@ class HomeTabViewModel extends BaseViewModel {
 
   List<FlSpot> getGraphData(String hand) {
     if (userTests.isEmpty) return [];
-    final handTests = userTests.where((t) => t.hand == hand).toList();
+    final handTests = userTests.where((t) => t.hand == hand).toList()
+      ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
     final recentTests = handTests.length > 10
         ? handTests.sublist(handTests.length - 10)
         : handTests;

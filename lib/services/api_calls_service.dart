@@ -54,75 +54,132 @@ class ApiCallsService {
   // ── Tests ─────────────────────────────────────────────────────────────────
 
   Future<List<Test>> getAllUserTests() async {
+    final uid = patientSupabaseClient.auth.currentUser?.id ?? box.read("userId")?.toString();
+    if (uid == null) return [];
+
+    final cacheKey = 'cached_tests_$uid';
+
     try {
-      final uid = patientSupabaseClient.auth.currentUser?.id ?? box.read("userId")?.toString();
-      if (uid == null) return [];
+      // Collect ALL device IDs linked to this user across devices, device_pairings, and device_inventory
+      final Set<String> allDeviceIds = {};
+      final Set<String> allDeviceCodes = {};
 
-      try {
-        final data = await patientSupabaseClient
-            .from('measurements')
-            .select('*, devices!inner(user_id)')
-            .eq('devices.user_id', uid)
-            .order('recorded_at', ascending: false);
-
-        final list = (data as List).map((e) => _mapToTest(e)).toList();
-        if (list.isNotEmpty) return list;
-      } catch (innerError) {
-        _logger.w('getAllUserTests join query warning: $innerError');
-      }
-
-      // Fallback: query measurements directly using user's device IDs
-      final userDevices = await patientSupabaseClient
+      final devicesFuture = patientSupabaseClient
           .from('devices')
-          .select('id')
-          .eq('user_id', uid);
-      final deviceIds = (userDevices as List).map((d) => d['id'].toString()).toList();
-      if (deviceIds.isNotEmpty) {
-        final data = await patientSupabaseClient
-            .from('measurements')
-            .select('*')
-            .filter('device_id', 'in', deviceIds)
-            .order('recorded_at', ascending: false);
-        return (data as List).map((e) => _mapToTest(e)).toList();
+          .select('id, device_code')
+          .eq('user_id', uid)
+          .timeout(const Duration(seconds: 10));
+
+      final pairingsFuture = patientSupabaseClient
+          .from('device_pairings')
+          .select('device_code')
+          .eq('user_id', uid)
+          .eq('is_active', true)
+          .timeout(const Duration(seconds: 10));
+
+      final invFuture = patientSupabaseClient
+          .from('device_inventory')
+          .select('device_code')
+          .eq('paired_user_id', uid)
+          .timeout(const Duration(seconds: 10));
+
+      final results = await Future.wait([
+        devicesFuture.catchError((e) {
+          _logger.w('devices lookup warning: $e');
+          return <Map<String, dynamic>>[];
+        }),
+        pairingsFuture.catchError((e) {
+          _logger.w('device_pairings lookup warning: $e');
+          return <Map<String, dynamic>>[];
+        }),
+        invFuture.catchError((e) {
+          _logger.w('device_inventory lookup warning: $e');
+          return <Map<String, dynamic>>[];
+        }),
+      ]);
+
+      for (final d in (results[0] as List)) {
+        if (d['id'] != null) allDeviceIds.add(d['id'].toString());
+        if (d['device_code'] != null) allDeviceCodes.add(d['device_code'].toString());
+      }
+      for (final p in (results[1] as List)) {
+        if (p['device_code'] != null) allDeviceCodes.add(p['device_code'].toString());
+      }
+      for (final inv in (results[2] as List)) {
+        if (inv['device_code'] != null) allDeviceCodes.add(inv['device_code'].toString());
       }
 
-      // Fallback 2: get device codes from device_pairings, resolve to device IDs, then query
-      try {
-        final pairings = await patientSupabaseClient
-            .from('device_pairings')
-            .select('device_code')
-            .eq('user_id', uid)
-            .eq('is_active', true);
-        final codes = (pairings as List).map((p) => p['device_code'].toString()).toList();
-        if (codes.isNotEmpty) {
+      if (allDeviceCodes.isNotEmpty) {
+        try {
           final devicesFromCodes = await patientSupabaseClient
               .from('devices')
               .select('id')
-              .filter('device_code', 'in', codes);
-          final idsFromCodes = (devicesFromCodes as List).map((d) => d['id'].toString()).toList();
-          if (idsFromCodes.isNotEmpty) {
-            final data = await patientSupabaseClient
-                .from('measurements')
-                .select('*')
-                .filter('device_id', 'in', idsFromCodes)
-                .order('recorded_at', ascending: false);
-            return (data as List).map((e) => _mapToTest(e)).toList();
+              .inFilter('device_code', allDeviceCodes.toList())
+              .timeout(const Duration(seconds: 10));
+          for (final d in (devicesFromCodes as List)) {
+            if (d['id'] != null) allDeviceIds.add(d['id'].toString());
           }
+        } catch (e) {
+          _logger.w('devices by code lookup warning: $e');
         }
-      } catch (pairingErr) {
-        _logger.w('device_pairings fallback failed: $pairingErr');
       }
 
-      return [];
+      if (allDeviceIds.isNotEmpty) {
+        final data = await patientSupabaseClient
+            .from('measurements')
+            .select('*')
+            .inFilter('device_id', allDeviceIds.toList())
+            .order('recorded_at', ascending: false)
+            .timeout(const Duration(seconds: 12));
+
+        final list = (data as List).map((e) => _mapToTest(e)).toList();
+        _cacheTests(cacheKey, data);
+        return list;
+      }
+
+      // Direct join fallback
+      final data = await patientSupabaseClient
+          .from('measurements')
+          .select('*, devices!inner(user_id)')
+          .eq('devices.user_id', uid)
+          .order('recorded_at', ascending: false)
+          .timeout(const Duration(seconds: 12));
+
+      final list = (data as List).map((e) => _mapToTest(e)).toList();
+      _cacheTests(cacheKey, data);
+      return list;
     } catch (e) {
-      _logger.e('getAllUserTests error: $e');
+      _logger.e('getAllUserTests error (using cached tests if available): $e');
+      return _readCachedTests(cacheKey);
+    }
+  }
+
+  void _cacheTests(String key, List<dynamic> rawRows) {
+    try {
+      final serialized = rawRows.take(200).map((row) {
+        final map = Map<String, dynamic>.from(row as Map);
+        map.remove('devices');
+        return map;
+      }).toList();
+      box.write(key, serialized);
+    } catch (_) {}
+  }
+
+  List<Test> _readCachedTests(String key) {
+    try {
+      final cached = box.read<List>(key);
+      if (cached == null) return [];
+      return cached
+          .map((e) => _mapToTest(Map<String, dynamic>.from(e as Map)))
+          .toList();
+    } catch (_) {
       return [];
     }
   }
 
   Future<Test> getLastTest() async {
     final tests = await getAllUserTests();
-    if (tests.isNotEmpty) return tests.last;
+    if (tests.isNotEmpty) return tests.first;
     throw Exception('No tests found');
   }
 

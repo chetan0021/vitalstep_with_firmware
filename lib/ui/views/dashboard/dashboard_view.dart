@@ -56,9 +56,23 @@ class DashboardView extends StackedView<DashboardViewModel> {
       body: viewModel.isBusy
           ? const Center(child: CircularProgressIndicator())
           : !viewModel.hasData
-              ? _buildEmpty()
-              : SingleChildScrollView(
-                  padding: const EdgeInsets.all(20),
+              ? RefreshIndicator(
+                  onRefresh: viewModel.refreshData,
+                  color: kcPrimaryColor,
+                  child: SingleChildScrollView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    child: SizedBox(
+                      height: MediaQuery.of(context).size.height * 0.7,
+                      child: _buildEmpty(),
+                    ),
+                  ),
+                )
+              : RefreshIndicator(
+                  onRefresh: viewModel.refreshData,
+                  color: kcPrimaryColor,
+                  child: SingleChildScrollView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.all(20),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -83,6 +97,7 @@ class DashboardView extends StackedView<DashboardViewModel> {
                     ],
                   ),
                 ),
+              ),
     );
   }
 
