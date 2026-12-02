@@ -50,12 +50,15 @@ class AssessmentHistoryViewModel extends BaseViewModel {
 
   String? dominantHand;
 
+  double _testPeak(Test test) {
+    final double trial1 = double.tryParse(test.trial1) ?? 0.0;
+    final double trial2 = double.tryParse(test.trial2) ?? 0.0;
+    final double trial3 = double.tryParse(test.trial3) ?? 0.0;
+    return [trial1, trial2, trial3].reduce((a, b) => a > b ? a : b);
+  }
+
   String calculateAverage(Test test) {
-    final double trial1 = double.parse(test.trial1);
-    final double trial2 = double.parse(test.trial2);
-    final double trial3 = double.parse(test.trial3);
-    final double average = (trial1 + trial2 + trial3) / 3;
-    return average.toStringAsFixed(2);
+    return _testPeak(test).toStringAsFixed(2);
   }
 
   String getDate(DateTime string) {
@@ -104,11 +107,7 @@ class AssessmentHistoryViewModel extends BaseViewModel {
 
     for (var t in handTests) {
       final key = formatter.format(t.createdAt);
-      final avg = (double.parse(t.trial1) +
-              double.parse(t.trial2) +
-              double.parse(t.trial3)) /
-          3;
-      groupedData.putIfAbsent(key, () => []).add(avg);
+      groupedData.putIfAbsent(key, () => []).add(_testPeak(t));
     }
 
     final sortedKeys = groupedData.keys.toList();

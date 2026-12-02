@@ -72,21 +72,19 @@ class HomeTabViewModel extends BaseViewModel {
   String get activePatientCode => _modeService.activePatientCode ?? '';
   String get activePatientName => _modeService.activePatientName ?? '';
 
+  double _testScore(Test t) {
+    final t1 = double.tryParse(t.trial1) ?? 0.0;
+    final t2 = double.tryParse(t.trial2) ?? 0.0;
+    final t3 = double.tryParse(t.trial3) ?? 0.0;
+    return [t1, t2, t3].reduce((a, b) => a > b ? a : b);
+  }
+
   String get leftHandStrength {
     if (userTests.isEmpty) return "0.0";
     final leftTests = userTests.where((t) => t.hand == "Left").toList()
       ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
     if (leftTests.isEmpty) return "0.0";
-    final latest = leftTests.first;
-    try {
-      return ((double.parse(latest.trial1) +
-                  double.parse(latest.trial2) +
-                  double.parse(latest.trial3)) /
-              3)
-          .toStringAsFixed(1);
-    } catch (_) {
-      return "0.0";
-    }
+    return _testScore(leftTests.first).toStringAsFixed(1);
   }
 
   String get rightHandStrength {
@@ -94,16 +92,7 @@ class HomeTabViewModel extends BaseViewModel {
     final rightTests = userTests.where((t) => t.hand == "Right").toList()
       ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
     if (rightTests.isEmpty) return "0.0";
-    final latest = rightTests.first;
-    try {
-      return ((double.parse(latest.trial1) +
-                  double.parse(latest.trial2) +
-                  double.parse(latest.trial3)) /
-              3)
-          .toStringAsFixed(1);
-    } catch (_) {
-      return "0.0";
-    }
+    return _testScore(rightTests.first).toStringAsFixed(1);
   }
 
   /// Returns AI (Groq) insight if available, else falls back to rule-based.
@@ -269,18 +258,10 @@ class HomeTabViewModel extends BaseViewModel {
     double? rightAvg;
 
     if (leftTests.isNotEmpty) {
-      final latest = leftTests.first;
-      leftAvg = ((double.tryParse(latest.trial1) ?? 0) +
-              (double.tryParse(latest.trial2) ?? 0) +
-              (double.tryParse(latest.trial3) ?? 0)) /
-          3;
+      leftAvg = _testScore(leftTests.first);
     }
     if (rightTests.isNotEmpty) {
-      final latest = rightTests.first;
-      rightAvg = ((double.tryParse(latest.trial1) ?? 0) +
-              (double.tryParse(latest.trial2) ?? 0) +
-              (double.tryParse(latest.trial3) ?? 0)) /
-          3;
+      rightAvg = _testScore(rightTests.first);
     }
 
     if (leftAvg != null && rightAvg != null) {
@@ -440,11 +421,7 @@ class HomeTabViewModel extends BaseViewModel {
         : handTests;
     List<FlSpot> spots = [];
     for (int i = 0; i < recentTests.length; i++) {
-      double avg = (double.parse(recentTests[i].trial1) +
-              double.parse(recentTests[i].trial2) +
-              double.parse(recentTests[i].trial3)) /
-          3;
-      spots.add(FlSpot(i.toDouble(), avg));
+      spots.add(FlSpot(i.toDouble(), _testScore(recentTests[i])));
     }
     return spots;
   }

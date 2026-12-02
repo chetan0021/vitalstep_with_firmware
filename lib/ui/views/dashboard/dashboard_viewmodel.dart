@@ -89,10 +89,9 @@ class DashboardViewModel extends BaseViewModel {
 
   double _safe(String s) => double.tryParse(s) ?? 0.0;
 
-  double _avg(Test t) =>
-      (_safe(t.trial1) + _safe(t.trial2) + _safe(t.trial3)) / 3;
   double _peak(Test t) => [_safe(t.trial1), _safe(t.trial2), _safe(t.trial3)]
       .reduce((a, b) => a > b ? a : b);
+  double _avg(Test t) => _peak(t);
 
   void _calculateStats() {
     if (_allTests.isEmpty) return;

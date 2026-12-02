@@ -102,7 +102,6 @@ class CompareViewModel extends BaseViewModel {
   }
 
   double _p(String? s) => double.tryParse(s ?? '0') ?? 0.0;
-  double _testAvg(Test t) => (_p(t.trial1) + _p(t.trial2) + _p(t.trial3)) / 3;
   double _testPeak(Test t) {
     final vals = [_p(t.trial1), _p(t.trial2), _p(t.trial3)];
     return vals.reduce((a, b) => a > b ? a : b);
@@ -117,12 +116,12 @@ class CompareViewModel extends BaseViewModel {
 
     if (leftTests.isNotEmpty) {
       leftAvg =
-          leftTests.map(_testAvg).reduce((a, b) => a + b) / leftTests.length;
+          leftTests.map(_testPeak).reduce((a, b) => a + b) / leftTests.length;
       leftPeak = leftTests.map(_testPeak).reduce((a, b) => a > b ? a : b);
     }
     if (rightTests.isNotEmpty) {
       rightAvg =
-          rightTests.map(_testAvg).reduce((a, b) => a + b) / rightTests.length;
+          rightTests.map(_testPeak).reduce((a, b) => a + b) / rightTests.length;
       rightPeak = rightTests.map(_testPeak).reduce((a, b) => a > b ? a : b);
     }
 
@@ -131,12 +130,13 @@ class CompareViewModel extends BaseViewModel {
   }
 
   List<FlSpot> trendData(String hand) {
-    final tests = _allTests.where((t) => t.hand == hand).toList();
+    final tests = _allTests.where((t) => t.hand == hand).toList()
+      ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
     final recent = tests.length > 8 ? tests.sublist(tests.length - 8) : tests;
     return recent
         .asMap()
         .entries
-        .map((e) => FlSpot(e.key.toDouble(), _testAvg(e.value)))
+        .map((e) => FlSpot(e.key.toDouble(), _testPeak(e.value)))
         .toList();
   }
 
