@@ -705,7 +705,7 @@ static void batteryUpdate(){
   if(!batPresent){ batPct=-1; batChg=false; return; }
   float vPerCell = batPackV / (float)cells;
   int p = cellPct(vPerCell);
-  if(batPct<0||batChg||p<batPct||p>batPct+8) batPct=p;
+  if(batPct<0 || abs(p-batPct)>=2 || (p==100 && batPct<100) || (p==0 && batPct>0)) batPct=p;
   if(millis()-tRef>45000){ if(vRef>0){ float d=batPackV-vRef; if(d>0.05f) batChg=true; else if(d<-0.02f||fabsf(d)<0.01f) batChg=false; } vRef=batPackV; tRef=millis(); }
 }
 
@@ -1322,14 +1322,33 @@ static int doSync(){
     profIn=PROF; strlcpy(profIn.name,doc["owner"]["name"]|(const char*)PROF.name,sizeof profIn.name);
     strlcpy(profIn.pid,doc["owner"]["patient_code"]|(const char*)PROF.pid,sizeof profIn.pid);
     strlcpy(profIn.spec,doc["specialist"]["name"]|(const char*)PROF.spec,sizeof profIn.spec);
-    profIn.lo=doc["target"]["lo"]|PROF.lo; profIn.hi=doc["target"]["hi"]|PROF.hi; profInValid=true; evProfile=true;
-    if(!doc["queue"].isNull()){ uint8_t n=0; queueParse(doc["queue"].as<JsonArrayConst>(),qIn,&n); qInN=n; evQueue=true; }
+    profIn.lo=doc["target"]["lo"]|PROF.lo; profIn.hi=doc["target"]["hi"]|PROF.hi; profInValid=true;
+    if(strcmp(profIn.name,PROF.name)!=0||strcmp(profIn.pid,PROF.pid)!=0||strcmp(profIn.spec,PROF.spec)!=0||fabsf(profIn.lo-PROF.lo)>0.01f||fabsf(profIn.hi-PROF.hi)>0.01f){
+      evProfile=true;
+    }
+    if(!doc["queue"].isNull()){
+      uint8_t n=0; QItem tmpQ[6]; memset(tmpQ,0,sizeof tmpQ);
+      queueParse(doc["queue"].as<JsonArrayConst>(),tmpQ,&n);
+      bool qChanged=(n!=queueN);
+      if(!qChanged){
+        for(uint8_t i=0;i<n;i++){
+          if(tmpQ[i].id!=queueItems[i].id||tmpQ[i].hand!=queueItems[i].hand||tmpQ[i].posture!=queueItems[i].posture||strcmp(tmpQ[i].title,queueItems[i].title)!=0){ qChanged=true; break; }
+        }
+      }
+      if(qChanged){ memcpy(qIn,tmpQ,sizeof qIn); qInN=n; evQueue=true; }
+    }
     if(!doc["history"].isNull()){
       JsonArrayConst h=doc["history"].as<JsonArrayConst>(); histIn.n=0;
       for(JsonObjectConst it:h){ if(histIn.n>=MAXS) break; histIn.ts[histIn.n]=it["t"]|0; histIn.L[histIn.n]=it["l"]|0.0f; histIn.R[histIn.n]=it["r"]|0.0f; histIn.n++; }
-      evHistory=true;
+      const Patient& curP=pts[cur];
+      bool hChanged=(histIn.n!=curP.n);
+      if(!hChanged && histIn.n>0){
+        int last=histIn.n-1;
+        if(histIn.ts[last]!=curP.ts[last]||fabsf(histIn.L[last]-curP.L[last])>0.05f||fabsf(histIn.R[last]-curP.R[last])>0.05f) hChanged=true;
+      }
+      if(hChanged) evHistory=true;
     }
-  } else evProfile=true;
+  } else if(claimed){ evProfile=true; }
   return code;
 }
 static void netTask(void*){
@@ -2454,7 +2473,7 @@ static void statusWatch(uint32_t now){
   uint32_t s=(uint32_t)netState*7+cloudOk*13+claimed*17+authFail*19+bleActive*23+(uint32_t)(batPct+2)*29+batChg*31+(uint32_t)pendingCnt*37+(uint32_t)c[4]*41+(uint32_t)c[3]*43+(timeEst?47:0);
   if(s!=sig){ sig=s; statusDirty=true; }
   if(scr==S_SETTINGS&&setPage==0&&modal==M_NONE){
-    uint32_t t=s+sdOk*53+hxOk*59+lastSyncEpoch+(uint32_t)(batPackV*10); if(t!=sig2){ sig2=t; needFull=true; }
+    uint32_t t=s+sdOk*53+hxOk*59+lastSyncEpoch+(uint32_t)(batPackV*2); if(t!=sig2){ sig2=t; needFull=true; }
   }
 }
 static void ledTick(uint32_t now){
@@ -2465,6 +2484,10 @@ static void ledTick(uint32_t now){
   else ledSet(0,0,0);
 }
 static void pollTouch(){
+  static uint32_t lastPoll=0;
+  uint32_t now=millis();
+  if(!tdown && now-lastPoll<25) return;  // Throttle idle touch SPI polling to 40 Hz to avoid SPI2 contention
+  lastPoll=now;
   int32_t x=0,y=0; bool d=tft.getTouch(&x,&y);
   if(d){ 
     if(!tdown){ 
@@ -2578,7 +2601,7 @@ void setup(){
 void loop(){
   uint32_t now=millis();
   pollTouch(); handleTouch(); tick(now);
-  if(needFull){ needFull=false; drawScreen(); }
-  else if(statusDirty) drawStatus();
+  if(needFull){ needFull=false; tft.startWrite(); drawScreen(); tft.endWrite(); }
+  else if(statusDirty){ tft.startWrite(); drawStatus(); tft.endWrite(); }
   delay(5);  // Increased from 3ms to 5ms to allow SPI transactions to complete and reduce touch/display contention
 }
