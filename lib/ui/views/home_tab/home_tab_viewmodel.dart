@@ -142,7 +142,7 @@ class HomeTabViewModel extends BaseViewModel {
     await refreshData();
     setBusy(false);
     _pollingTimer =
-        Timer.periodic(const Duration(seconds: 10), (_) => refreshData());
+        Timer.periodic(const Duration(seconds: 5), (_) => refreshData());
   }
 
   Future<void> refreshData() async {

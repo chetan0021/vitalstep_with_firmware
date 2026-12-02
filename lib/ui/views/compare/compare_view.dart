@@ -36,8 +36,12 @@ class CompareView extends StackedView<CompareViewModel> {
           ? const Center(child: CircularProgressIndicator())
           : !vm.hasData
               ? _buildEmpty()
-              : SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 40),
+              : RefreshIndicator(
+                  onRefresh: vm.refreshData,
+                  color: kcPrimaryColor,
+                  child: SingleChildScrollView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.fromLTRB(20, 16, 20, 40),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -88,6 +92,7 @@ class CompareView extends StackedView<CompareViewModel> {
                           'Upward = improving. Aim for the two lines to stay close together.'),
                       verticalSpaceLarge,
                     ],
+                  ),
                   ),
                 ),
     );

@@ -102,15 +102,14 @@ class AnalysisService {
     }
 
     final diff = (leftAvg - rightAvg).abs();
-    final mid = (leftAvg + rightAvg) / 2;
-    final percentDiff = (diff / mid) * 100;
-    // Balance score: 100 = perfect, decreases with imbalance (floors at 0)
-    final balanceScore = (100 - percentDiff).clamp(0.0, 100.0);
-
     final weakerHand = leftAvg < rightAvg ? 'Left' : 'Right';
     final strongerHand = leftAvg >= rightAvg ? 'Left' : 'Right';
     final weakerAvg = leftAvg < rightAvg ? leftAvg : rightAvg;
     final strongerAvg = leftAvg >= rightAvg ? leftAvg : rightAvg;
+    // Match ESP32 asymmetry formula: (stronger - weaker) / stronger * 100
+    final percentDiff = strongerAvg > 0 ? (diff / strongerAvg) * 100 : 0.0;
+    // Balance score: 100 = perfect, decreases with imbalance (floors at 0)
+    final balanceScore = (100 - percentDiff).clamp(0.0, 100.0);
 
     String severity;
     Color severityColor;

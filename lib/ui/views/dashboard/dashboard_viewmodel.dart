@@ -54,7 +54,7 @@ class DashboardViewModel extends BaseViewModel {
     await refreshData();
     setBusy(false);
     _pollingTimer =
-        Timer.periodic(const Duration(seconds: 15), (_) => refreshData());
+        Timer.periodic(const Duration(seconds: 5), (_) => refreshData());
   }
 
   Future<void> refreshData() async {

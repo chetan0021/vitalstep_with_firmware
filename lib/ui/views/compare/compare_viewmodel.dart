@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:fl_chart/fl_chart.dart';
 import 'package:stacked/stacked.dart';
 import 'package:vital_step/Model/test.dart';
@@ -20,12 +21,16 @@ class CompareViewModel extends BaseViewModel {
   List<Test> _allTests = [];
   double leftAvg = 0.0;
   double rightAvg = 0.0;
+  double leftLatest = 0.0;
+  double rightLatest = 0.0;
   double leftPeak = 0.0;
   double rightPeak = 0.0;
   int leftCount = 0;
   int rightCount = 0;
   String dominantHand = '';
   CompareResult? compareResult;
+  Timer? _pollingTimer;
+  bool _isRefreshing = false;
 
   // AI state for compare screen
   AiInsight? aiCompareInsight;
@@ -38,6 +43,19 @@ class CompareViewModel extends BaseViewModel {
 
   Future<void> init() async {
     setBusy(true);
+    await refreshData();
+    setBusy(false);
+
+    _pollingTimer =
+        Timer.periodic(const Duration(seconds: 5), (_) => refreshData());
+
+    // Fire AI insight non-blocking after UI is ready
+    _loadAiCompareInsight();
+  }
+
+  Future<void> refreshData() async {
+    if (_isRefreshing) return;
+    _isRefreshing = true;
     try {
       final profile = await _accountsService.getAccountDetails();
       dominantHand = profile.dominantHand ?? 'Right';
@@ -54,14 +72,22 @@ class CompareViewModel extends BaseViewModel {
           _condition = patient?.condition;
         } catch (_) {}
       } else {
-        _allTests = await _apiCallsService.getAllUserTests();
+        final fetched = await _apiCallsService.getAllUserTests();
+        if (fetched.isNotEmpty || _allTests.isEmpty) {
+          _allTests = fetched;
+        }
       }
       _compute();
-    } catch (_) {}
-    setBusy(false);
+      notifyListeners();
+    } catch (_) {} finally {
+      _isRefreshing = false;
+    }
+  }
 
-    // Fire AI insight non-blocking after UI is ready
-    _loadAiCompareInsight();
+  @override
+  void dispose() {
+    _pollingTimer?.cancel();
+    super.dispose();
   }
 
   Future<void> _loadAiCompareInsight() async {
@@ -108,25 +134,30 @@ class CompareViewModel extends BaseViewModel {
   }
 
   void _compute() {
-    final leftTests = _allTests.where((t) => t.hand == 'Left').toList();
-    final rightTests = _allTests.where((t) => t.hand == 'Right').toList();
+    final leftTests = _allTests.where((t) => t.hand == 'Left').toList()
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    final rightTests = _allTests.where((t) => t.hand == 'Right').toList()
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
 
     leftCount = leftTests.length;
     rightCount = rightTests.length;
 
     if (leftTests.isNotEmpty) {
+      leftLatest = _testPeak(leftTests.first);
       leftAvg =
           leftTests.map(_testPeak).reduce((a, b) => a + b) / leftTests.length;
       leftPeak = leftTests.map(_testPeak).reduce((a, b) => a > b ? a : b);
     }
     if (rightTests.isNotEmpty) {
+      rightLatest = _testPeak(rightTests.first);
       rightAvg =
           rightTests.map(_testPeak).reduce((a, b) => a + b) / rightTests.length;
       rightPeak = rightTests.map(_testPeak).reduce((a, b) => a > b ? a : b);
     }
 
+    // Match ESP32 symmetry & weaker-hand comparison using the latest test per hand
     compareResult = _analysisService.compareHandsStructured(
-        leftAvg, rightAvg, dominantHand);
+        leftLatest, rightLatest, dominantHand);
   }
 
   List<FlSpot> trendData(String hand) {
