@@ -28,6 +28,7 @@ class BleProvisioningService with ListenableServiceMixin {
 
   ReactiveValue<String> connectionStatus = ReactiveValue<String>('Disconnected');
   ReactiveValue<String> wifiProvisionStatus = ReactiveValue<String>('');
+  ReactiveValue<String> wifiScanStatus = ReactiveValue<String>('');
   ReactiveValue<bool> isScanningBle = ReactiveValue<bool>(false);
   ReactiveValue<bool> isScanningWifi = ReactiveValue<bool>(false);
 
@@ -37,6 +38,7 @@ class BleProvisioningService with ListenableServiceMixin {
       scannedNetworks,
       connectionStatus,
       wifiProvisionStatus,
+      wifiScanStatus,
       isScanningBle,
       isScanningWifi,
     ]);
@@ -136,6 +138,12 @@ class BleProvisioningService with ListenableServiceMixin {
             if (decoded.containsKey('done') && decoded['done'] == true) {
               _wifiScanTimeoutTimer?.cancel();
               isScanningWifi.value = false;
+              if (scannedNetworks.isEmpty) {
+                final err = decoded['err'];
+                wifiScanStatus.value = err != null
+                    ? 'Device Wi-Fi scan failed (code $err). Please flash latest firmware and retry.'
+                    : 'Device found 0 nearby 2.4 GHz Wi-Fi networks.';
+              }
             } else if (decoded.containsKey('ssid')) {
               final ssid = (decoded['ssid'] ?? '').toString();
               if (ssid.isNotEmpty && !scannedNetworks.any((net) => net['ssid'] == ssid)) {
@@ -158,23 +166,29 @@ class BleProvisioningService with ListenableServiceMixin {
   Future<void> requestWifiScan() async {
     if (_scanChar == null) {
       isScanningWifi.value = false;
+      wifiScanStatus.value = 'BLE scan characteristic not ready. Reconnect device.';
       throw Exception("Scan characteristic not found");
     }
     scannedNetworks.clear();
+    wifiScanStatus.value = '';
     isScanningWifi.value = true;
     _wifiScanTimeoutTimer?.cancel();
-    _wifiScanTimeoutTimer = Timer(const Duration(seconds: 12), () {
+    _wifiScanTimeoutTimer = Timer(const Duration(seconds: 15), () {
       if (isScanningWifi.value) {
         isScanningWifi.value = false;
+        if (scannedNetworks.isEmpty) {
+          wifiScanStatus.value = 'Scan timed out waiting for device response.';
+        }
       }
     });
 
     try {
-      // Write any value to trigger scan
-      await _scanChar!.write(utf8.encode("SCAN"));
+      await _scanChar!.setNotifyValue(true);
+      await _scanChar!.write(utf8.encode("SCAN"), withoutResponse: false);
     } catch (e) {
       _wifiScanTimeoutTimer?.cancel();
       isScanningWifi.value = false;
+      wifiScanStatus.value = 'BLE scan request failed: $e';
       rethrow;
     }
   }

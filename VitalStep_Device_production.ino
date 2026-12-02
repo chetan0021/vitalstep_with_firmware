@@ -1139,23 +1139,28 @@ static bool wifiConnect(const char* ssid,const char* pass,uint32_t ms,bool allow
 static void bleSendScan(){
   bleSetStatus("SCANNING");
   WiFi.mode(WIFI_STA);
-  WiFi.disconnect(false);
-  vTaskDelay(150/portTICK_PERIOD_MS);
-  int n=WiFi.scanNetworks();
+  WiFi.setSleep(true);  // Required for ESP32 Wi-Fi + BLE RF coexistence
+  WiFi.disconnect(false, false);
+  vTaskDelay(300/portTICK_PERIOD_MS);
+  int n=WiFi.scanNetworks(false, false, false, 300);
   if(n<=0){
-    vTaskDelay(300/portTICK_PERIOD_MS);
-    n=WiFi.scanNetworks();
+    Serial.printf("[BLE] Wi-Fi scan attempt 1 returned %d, retrying...\n", n);
+    vTaskDelay(400/portTICK_PERIOD_MS);
+    n=WiFi.scanNetworks(false, false, false, 300);
   }
   Serial.printf("[BLE] Wi-Fi scan found %d networks\n", n);
   if(n>0){
     for(int i=0;i<n;i++){
-      StaticJsonDocument<192> d; d["ssid"]=WiFi.SSID(i); d["rssi"]=WiFi.RSSI(i); d["secure"]=(WiFi.encryptionType(i)!=WIFI_AUTH_OPEN);
+      String ss = WiFi.SSID(i);
+      if(ss.length()==0) continue;
+      StaticJsonDocument<192> d; d["ssid"]=ss; d["rssi"]=WiFi.RSSI(i); d["secure"]=(WiFi.encryptionType(i)!=WIFI_AUTH_OPEN);
       char out[192]; serializeJson(d,out,sizeof out);
       if(bleScanCh){ bleScanCh->setValue(out); bleScanCh->notify(); }
-      vTaskDelay(60/portTICK_PERIOD_MS);
+      vTaskDelay(70/portTICK_PERIOD_MS);
     }
   }
-  StaticJsonDocument<64> dd; dd["done"]=true; dd["count"]=(n>0?n:0); char o2[64]; serializeJson(dd,o2,sizeof o2);
+  StaticJsonDocument<96> dd; dd["done"]=true; dd["count"]=(n>0?n:0); if(n<0) dd["err"]=n;
+  char o2[96]; serializeJson(dd,o2,sizeof o2);
   if(bleScanCh){ bleScanCh->setValue(o2); bleScanCh->notify(); }
   WiFi.scanDelete(); bleSetStatus("SCAN_COMPLETE");
 }

@@ -14,6 +14,11 @@ class WifiScanViewModel extends ReactiveViewModel {
   List<Map<String, dynamic>> get scannedNetworks => _bleService.scannedNetworks;
   bool get isScanningWifi => _bleService.isScanningWifi.value;
   String? scanError;
+  String? get displayError {
+    if (scanError != null && scanError!.isNotEmpty) return scanError;
+    if (_bleService.wifiScanStatus.value.isNotEmpty) return _bleService.wifiScanStatus.value;
+    return null;
+  }
 
   void startWifiScan() async {
     scanError = null;

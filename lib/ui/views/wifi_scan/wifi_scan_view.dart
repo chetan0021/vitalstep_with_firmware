@@ -58,7 +58,7 @@ class WifiScanView extends StackedView<WifiScanViewModel> {
                                 const Icon(Icons.wifi_off, size: 56, color: Colors.grey),
                                 verticalSpaceMedium,
                                 Text(
-                                  viewModel.scanError ?? 'No Wi-Fi networks found.',
+                                  viewModel.displayError ?? 'No Wi-Fi networks found.',
                                   textAlign: TextAlign.center,
                                   style: const TextStyle(fontSize: 15),
                                 ),
