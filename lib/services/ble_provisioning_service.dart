@@ -183,7 +183,9 @@ class BleProvisioningService with ListenableServiceMixin {
     });
 
     try {
-      await _scanChar!.setNotifyValue(true);
+      if (!_scanChar!.isNotifying) {
+        await _scanChar!.setNotifyValue(true);
+      }
       await _scanChar!.write(utf8.encode("SCAN"), withoutResponse: false);
     } catch (e) {
       _wifiScanTimeoutTimer?.cancel();

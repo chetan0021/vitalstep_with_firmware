@@ -1079,6 +1079,7 @@ static void bleStart(){
     snprintf(bleName,sizeof bleName,"PalmPressure-%04X",(unsigned)(ESP.getEfuseMac()&0xFFFF));
     Serial.printf("[BLE] Initializing BLE stack '%s' (free heap: %u)...\n", bleName, (unsigned)ESP.getFreeHeap());
     BLEDevice::init(bleName);
+    BLEDevice::setMTU(512);
     bleStarted=true;
     bleServer=BLEDevice::createServer();
     if(bleServer){
@@ -1106,6 +1107,7 @@ static void bleStart(){
   }
   char info[160]; snprintf(info,sizeof info,"{\"code\":\"%s\",\"fw\":\"%s\",\"claimed\":%s,\"battery\":%d}",devCode,FW_VERSION,claimed?"true":"false",batPct);
   if(bleInfoCh) bleInfoCh->setValue(info);
+  if(bleScanCh) bleScanCh->setValue("");
   BLEDevice::startAdvertising();
   bleDone=false; bleActive=true; netState=NS_BLE; bleSetStatus("AWAITING_CREDENTIALS");
   Serial.printf("[BLE] BLE Advertising started successfully (free heap: %u)\n", (unsigned)ESP.getFreeHeap());
